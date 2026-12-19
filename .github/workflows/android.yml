@@ -1,0 +1,80 @@
+
+name: BharatSkill Android Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Locate BharatSkill project
+        id: project
+        run: |
+          set -e
+          SETTINGS=$(find . -name settings.gradle.kts -not -path './.git/*' | head -1)
+
+          if [ -z "$SETTINGS" ]; then
+            ZIP=$(find . -maxdepth 3 -name '*.zip' -not -path './.git/*' | head -1)
+            if [ -z "$ZIP" ]; then
+              echo "Project ZIP or settings.gradle.kts not found"
+              exit 1
+            fi
+            mkdir -p _project
+            unzip -q "$ZIP" -d _project
+            SETTINGS=$(find _project -name settings.gradle.kts | head -1)
+          fi
+
+          if [ -z "$SETTINGS" ]; then
+            echo "settings.gradle.kts not found"
+            exit 1
+          fi
+
+          DIR=$(dirname "$SETTINGS")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Run Unit Tests
+        if: always()
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BharatSkill-APK
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Upload Build Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BharatSkill-Build-Reports
+          path: |
+            ${{ steps.project.outputs.dir }}/app/build/reports/
+            ${{ steps.project.outputs.dir }}/app/build/test-results/
+          if-no-files-found: warn
